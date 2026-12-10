@@ -1,0 +1,464 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+
+\sloppy
+
+\title{Previsibilidade de Tempo de Transporte Coletivo Integrando Variáveis Externas Climáticas a um Modelo de Rede Neural}
+
+\author{Davi W. Cury\inst{1}, Gabriel M. Nogueira\inst{1}}
+
+\address{ICEI -- Departamento de Ciência da Computação\\
+  Pontifícia Universidade Católica de Minas Gerais (PUC Minas)\\
+  Belo Horizonte -- MG -- Brasil
+  \email{\{davi.cury.1526746, gabriel.nogueira.1563147\}@pucminas.edu.br}
+}
+
+\begin{document} 
+
+\maketitle
+
+\begin{abstract}
+Accurate travel time prediction in public transit is essential for urban mobility planning. Based on the PondiônsTracker framework---which ingests and processes GTFS static schedules and GTFS-RT vehicle telemetry---this study integrates exogenous meteorological variables into a predictive model for public transportation. By capturing the non-linear impacts of weather conditions on traffic flow in Belo Horizonte, the methodology connects transit feeds with dynamic environmental data. The proposed experimental design is expected to show that adding weather metrics to GTFS-RT telemetry streams and analyzing the variance between rainy and non-rainy conditions improves Estimated Time of Arrival (ETA) accuracy compared to traditional models relying strictly on historical operational transit data.
+\end{abstract}
+     
+\begin{resumo} 
+A previsão precisa do tempo de viagem no transporte coletivo é essencial para o planejamento da mobilidade urbana. A partir do framework PondiônsTracker---que processa dados estáticos do GTFS e telemetria em tempo real via GTFS-RT---, este estudo propõe uma abordagem preditiva integrativa que incorpora variáveis meteorológicas exógenas. Ao capturar os impactos não lineares do clima no fluxo veicular na cidade de Belo Horizonte, a metodologia proposta conecta os feeds de trânsito em tempo real com dados ambientais. Espera-se que a separação dos dados entre dias chuvosos e não chuvosos, aliada à inclusão do contexto climático no treinamento de uma rede neural, reduza o erro nas estimativas de tempo de chegada (ETA) em comparação com modelos baseados unicamente no histórico operacional.
+\end{resumo}
+
+% =======================================================
+% 1. INTRODUÇÃO
+% =======================================================
+\section{Introdução}
+\label{sec:introducao}
+
+A mobilidade urbana eficiente é um dos principais desafios das metrópoles contemporâneas. O crescimento populacional desordenado e o aumento da frota veicular sobrecarregam a infraestrutura viária, resultando em congestionamentos recorrentes e na perda de eficiência do transporte público. Nesse cenário, o transporte coletivo por ônibus atua como a espinha dorsal do deslocamento diário, exigindo previsibilidade e regularidade na sua operação para se manter como uma alternativa viável ao transporte individual.
+
+Contudo, a fluidez e a vazão das vias urbanas sofrem interferência direta de fatores exógenos, destacando-se as condições meteorológicas. Eventos como precipitação pluviométrica, variações térmicas e neblina alteram o atrito no pavimento, reduzem a visibilidade dos condutores e elevam o tempo de reação no trânsito. Essa dinâmica provoca pontos de retenção que reduzem a capacidade viária, elevam o risco de acidentes e causam atrasos operacionais em cadeia no sistema de transporte.
+
+No contexto brasileiro, a imprecisão nos tempos de deslocamento gera aumento no tempo passivo de espera nos pontos de embarque e custos socioeconômicos elevados. Em cidades de grande porte como Belo Horizonte --- município adotado como estudo de caso no desenvolvimento do framework PondiônsTracker \cite{lopes2023} ---, a topografia acidentada associada a episódios de precipitação intensa intensifica os gargalos operacionais e torna as estimativas teóricas de horário obsoletas em dias de tempestade.
+
+\subsection{Motivação}
+Sistemas convencionais de previsão de horário estimado de chegada (\textit{Estimated Time of Arrival} - ETA) apoiam-se unicamente em históricos operacionais passados ou em velocidades telemétricas médias recentes. Durante eventos climáticos atípicos, a dinâmica do tráfego urbano altera-se bruscamente, fazendo com que esses modelos tradicionais falhem em capturar fatores exógenos e apresentem desvios significativos nas estimativas.
+
+A principal motivação deste trabalho reside na oportunidade de utilizar a base estruturada de telemetria e extração de viagens fornecida pelo PondiônsTracker \cite{lopes2023} para realizar uma análise comparativa do tráfego sob diferentes condições climáticas. A partir dessa divisão de cenários (dias chuvosos versus dias secos aferidos pelo INMET), motiva-se a construção de um modelo preditivo baseado em redes neurais capaz de aprender a influência do clima na vazão das vias e na velocidade dos veículos.
+
+\subsection{Objetivos}
+O objetivo geral desta pesquisa é estruturar um modelo preditivo baseado em rede neural, capaz de cruzar dados meteorológicos e telemétricos, para analisar as variações e prever o tempo de viagem no transporte coletivo urbano de Belo Horizonte, tomando como infraestrutura base o framework PondiônsTracker.
+
+Os objetivos específicos são:
+\begin{itemize}
+    \item Utilizar o pipeline de ingestão e alinhamento espaciotemporal do PondiônsTracker para unificar dados estáticos (GTFS) e telemetria em tempo real (GTFS-RT) e extrair os atrasos observados \cite{lopes2023};
+    \item Integrar medições meteorológicas horárias das estações locais do INMET aos dados de viagem extraídos;
+    \item Separar a base de dados operacionais em grupos de controle (dias chuvosos e não chuvosos) e realizar uma análise comparativa dos atrasos e tempos de percurso entre esses dois cenários;
+    \item Desenvolver e treinar um modelo de rede neural incorporando atributos espaciotemporais e climáticos para estimar atrasos;
+    \item Avaliar o ganho de acurácia do modelo neural proposto em relação às predições nativas (baselines), mensurando a redução de erros sob condições climáticas adversas.
+\end{itemize}
+
+\subsection{Justificativa}
+Estimativas precisas de tempo de chegada trazem benefícios diretos aos usuários ao reduzirem a incerteza nos pontos de embarque. Para órgãos gestores e concessionárias, compreender e mensurar matematicamente o impacto da chuva na velocidade operacional permite ajustar quadros de horários de forma dinâmica e planejar desvios. Ao fundir dados telemétricos organizados pelo PondiônsTracker com séries temporais meteorológicas alimentando uma rede neural, este trabalho propõe uma abordagem viável e escalável para a análise preditiva do tráfego metropolitano sob interferências naturais.
+
+\subsection{Organização do Texto}
+O restante deste documento está organizado da seguinte forma: a Seção 2 apresenta o Referencial Teórico, englobando os padrões GTFS, o framework base e os trabalhos relacionados. A Seção 3 detalha a metodologia computacional, os dados, a estratégia experimental e o cronograma. A Seção 4 discute os resultados esperados e a validade da metodologia proposta. Por fim, a Seção 5 apresenta a conclusão e os trabalhos futuros.
+
+% =======================================================
+% 2. REFERENCIAL TEÓRICO E TRABALHOS RELACIONADOS
+% =======================================================
+\section{Referencial Teórico e Trabalhos Relacionados}
+
+\subsection{Padrões GTFS, GTFS-RT e o Framework PondiônsTracker}
+A especificação \textit{General Transit Feed Specification} (GTFS) padroniza a representação da rede de transporte. O \textbf{GTFS Estático} descreve a programação planejada (linhas, rotas, paradas e horários previstos), enquanto a extensão \textbf{GTFS-Realtime (GTFS-RT)} transmite a telemetria dinâmica, incluindo posições veiculares via GPS.
+
+Entretanto, em diversos municípios como Belo Horizonte, os fluxos GTFS-RT informam o veículo e sua coordenada, mas não identificam a qual viagem estática (\textit{trip\_id}) o ônibus pertence. Para resolver esse problema (\textit{no matching identifier issue}) \cite{wessel2017}, o presente trabalho utiliza a infraestrutura de dados do \textbf{PondiônsTracker} \cite{lopes2023, lopes2024}. O framework extrai viagens do fluxo contínuo de GPS, realiza o \textit{{map-matching}} espaciotemporal associando o percurso às paradas (via raio de tolerância), infere os horários efetivos de passagem por meio de interpolação e calcula o atraso real em cada segmento \cite{lopes2023}. A saída deste framework serve como a ``verdade terrestre'' (\textit{ground truth}) de tempos de percurso a ser enriquecida pelos dados climáticos nesta pesquisa.
+
+\subsection{Trabalhos Relacionados}
+A literatura técnica sobre estimativa de atrasos no transporte público tem convergido para o uso de métodos de aprendizado de máquina sensíveis a contextos espaciotemporais. A seguir, analisam-se abordagens relevantes que balizam este estudo.
+
+Lidando diretamente com a heterogeneidade e as limitações do GTFS-RT, Wessel et al. \cite{wessel2017} propuseram um algoritmo retrospectivo para reconstruir horários reais de trânsito combinando GPS e GTFS em Toronto. A abordagem reconstrói o que de fato circulou na via, um princípio análogo ao adotado pelo módulo de \textit{map-matching} do PondiônsTracker \cite{lopes2023}. Expandindo essa base estruturada, Aemmer et al. \cite{aemmer2022} utilizaram dados GTFS-RT em Seattle para classificar métricas de desempenho em atrasos sistemáticos e aleatórios, demonstrando a necessidade de isolar fatores de imprevisibilidade estocástica --- como o clima. Na mesma linha, Wessel e Widener \cite{wessel2017padding} combinaram o GTFS e as posições em tempo real, trecho a trecho entre paradas, para localizar no espaço e no tempo a folga de horário (\textit{schedule padding}) e os atrasos estocásticos da rede de Toronto, apontando onde intervenções como pagamento antecipado de tarifa ou faixas exclusivas tendem a ser mais efetivas.
+
+No contexto de análise espacial, Raghothama et al. \cite{raghothama2016} investigaram atrasos nas redes de Roma e Estocolmo. Ao inferirem vínculos entre dados estáticos e dinâmicos por limiares de horário, aplicaram regressão OLS para estudar a influência das vias, concluindo que o volume de dados exige técnicas focadas em aprendizado de máquina e sensibilidade espacial. Wrona et al. \cite{wrona2022} complementaram a perspectiva espacial formulando um método de fluxo contínuo (\textit{streaming}) para detectar mudanças significativas de atrasos em subgrafos da rede, evidenciando como a lentidão em um segmento se propaga. Em dados de mais de 2000 veículos, os autores mostraram que um subgrafo relativamente pequeno da rede concentra os atrasos significativos.
+
+No campo estrito da modelagem preditiva avançada, Liu et al. \cite{liu2020} propuseram arquiteturas neurais que combinam vetor de características temporais e espaciais acoplados a redes LSTM (\textit{Long Short-Term Memory}), resolvendo falhas de longo horizonte das médias históricas, já que previsões baseadas no histórico reagem lentamente a mudanças de curto prazo e as baseadas na velocidade em tempo real falham em horizontes longos; o modelo integrado une uma LSTM a uma rede neural artificial. Lopes et al. \cite{lopes2024} aplicaram uma metodologia baseada em grafos e redes neurais (GCN + LSTM) especificamente aos dados de Belo Horizonte extraídos via PondiônsTracker, obtendo melhoria substancial sobre baselines estatísticos ao prever a dependência espaço-temporal das viagens: em duas rotas e 669 viagens, o MAE foi de cerca de 13,11 no teste, contra cerca de 26,66 do baseline estatístico e 14,76 da LSTM isolada.
+
+Contudo, a maioria desses modelos sofisticados ignora perturbações atmosféricas. Alam et al. \cite{alam2020} demonstraram experimentalmente a validade de preencher essa lacuna ao utilizar coordenadas GPS acopladas a dados meteorológicos de Toronto para treinar uma rede LSTM, comparada a uma rede neural artificial, regressão por vetores de suporte, ARIMA e médias históricas. O estudo comprovou que as intempéries são críticas para calibrar pesos em predições de longo prazo e superar os modelos tradicionais.
+
+No cenário nacional, Vianna et al. \cite{vianna2018} contrapuseram dados de itinerário, posicionamento e velocidade dos ônibus de Recife aos registros de estações pluviométricas distribuídas pela cidade, empregando estatística descritiva para avaliar como a chuva altera a velocidade média do serviço. Esse trabalho, de natureza diagnóstica, respalda a separação entre dias chuvosos e secos adotada aqui, mas não chega a incorporar o contexto climático a um modelo preditivo.
+
+\textbf{Posicionamento da Pesquisa:} Diferentemente de Lopes et al. \cite{lopes2024}, focados exclusivamente na topologia viária interna (GCN), e inspirados pela abordagem meteorológica de Alam et al. \cite{alam2020}, este trabalho contribui ao propor explicitamente a segregação do tráfego urbano de Belo Horizonte em cenários climáticos (seco vs. chuvoso). A extração provida pelo PondiônsTracker será enriquecida pelo INMET para alimentar uma nova rede neural, mensurando de forma isolada o ganho que o contexto pluviométrico fornece à precisão do tempo de viagem estimado.
+
+% =======================================================
+% 3. METODOLOGIA
+% =======================================================
+\section{Metodologia}
+\label{sec:metodologia}
+
+Esta seção apresenta o delineamento da pesquisa: a classificação metodológica e as hipóteses de trabalho, as fontes de dados, o fluxo de processamento que parte da ingestão pelo PondiônsTracker e chega à avaliação dos modelos, o protocolo experimental e o cronograma de execução. As etapas descritas definem a estratégia que será implementada e testada nas fases seguintes do projeto.
+
+\subsection{Tipo de Pesquisa e Estratégia Geral}
+Esta pesquisa caracteriza-se como \textbf{aplicada}, \textbf{quantitativa} e \textbf{experimental}, conduzida como um estudo de caso sobre o sistema de ônibus de Belo Horizonte. É \textit{aplicada} por buscar mitigar um problema concreto da mobilidade urbana, a incerteza dos horários de chegada em dias de chuva, por meio de uma solução computacional; \textit{quantitativa} por se apoiar em medidas objetivas de tempo, posição e precipitação (em milímetros) e em métricas numéricas de erro; e \textit{experimental} por estabelecer um protocolo controlado em que o único fator manipulado é a presença do contexto climático nos atributos de entrada, mantendo-se fixos os dados operacionais, a arquitetura da rede e a divisão dos dados.
+
+A estratégia geral consiste em (i) obter viagens reais, com atraso observado, a partir da infraestrutura do PondiônsTracker \cite{lopes2023}; (ii) associar cada observação às medições horárias do INMET e rotulá-la como pertencente a um dia seco ou chuvoso; (iii) treinar uma rede neural com e sem atributos climáticos; e (iv) comparar os erros resultantes, no conjunto total e em cada cenário. A prática de contrastar registros de posição e velocidade de ônibus com dados de estações pluviométricas, por meio de estatística descritiva, foi adotada por Vianna et al. \cite{vianna2018} em Recife; a presente pesquisa dá um passo adiante ao incorporar esse contexto a um modelo preditivo.
+
+\subsection{Hipóteses de Trabalho}
+Para orientar o desenho experimental, formulam-se duas hipóteses, a serem verificadas na fase de avaliação:
+\begin{itemize}
+    \item \textbf{H1 -- Efeito do clima:} atributos climáticos horários reduzem o erro de previsão do tempo de percurso em relação ao mesmo modelo treinado apenas com atributos operacionais.
+    \item \textbf{H2 -- Efeito concentrado na chuva:} o ganho descrito em H1 é maior nos dias chuvosos do que nos dias secos, isto é, o contexto meteorológico é mais informativo justamente quando o tráfego se afasta do padrão histórico.
+\end{itemize}
+
+\subsection{Fontes de Dados}
+A pesquisa combina três fontes, resumidas na Tabela~\ref{tab:fontes}. Os dados de GTFS e GTFS-RT não serão tratados de forma independente: serão obtidos por meio do pipeline do PondiônsTracker, que resolve a ausência do identificador de viagem nos fluxos de Belo Horizonte \cite{lopes2023, wessel2017}. A janela temporal de coleta deverá abranger meses de estação chuvosa e de estiagem, de modo a garantir volume suficiente de observações nos dois cenários.
+
+\begin{table}[htbp]
+\centering
+\caption{Fontes de dados utilizadas na pesquisa.}
+\label{tab:fontes}
+\footnotesize
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Fonte} & \textbf{Conteúdo} & \textbf{Papel no estudo} \\
+\midrule
+GTFS estático & Linhas, paradas de ônibus, sequência de paradas e horários programados & Define os trechos entre paradas e o horário previsto \\
+GTFS-RT & Posições dos veículos (coordenadas e horário) obtidas por GPS & Fornece a trajetória real de cada ônibus \\
+INMET & Medições horárias das estações automáticas de Belo Horizonte: precipitação, temperatura e, quando disponíveis, umidade relativa e velocidade do vento & Contextualiza o clima e o rótulo de dia chuvoso ou seco \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+As medições do INMET são utilizadas em sua granularidade horária. Como o PondiônsTracker opera sobre um fluxo contínuo de dados, a mesma lógica de junção poderá ser reaproveitada, em trabalhos futuros, para inferência em tempo real.
+
+\subsection{Fluxo Metodológico}
+O pipeline da pesquisa divide-se em quatro fases, que podemos ver na seguinte figura~\ref{fig:fluxo}:
+
+\begin{enumerate}
+    \item \textbf{Fase 1-- Ingestão e processamento base:} o PondiônsTracker ingere os \textit{feeds} GTFS e GTFS-RT e produz viagens identificadas, com \textit{map-matching}, interpolação nas paradas e atraso por trecho \cite{lopes2023};
+    \item \textbf{Fase 2 -- Enriquecimento meteorológico e divisão de cenários:} os tempos de percurso são cruzados com as séries horárias do INMET e a base é separada em dias chuvosos e dias secos;
+    \item \textbf{Fase 3 -- Engenharia de atributos e modelagem:} constroem-se vetores de características operacionais e ambientais para alimentar a rede neural preditiva;
+    \item \textbf{Fase 4 -- Avaliação experimental:} o modelo proposto é comparado a modelos de referência (\textit{baselines}) por meio de métricas de erro padronizadas.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    font=\footnotesize,
+    >=Stealth,
+    box/.style={draw, rounded corners=3pt, align=center, inner sep=4pt, text width=5.6cm, minimum height=1.9cm},
+    src/.style={box, fill=green!12, text width=2.5cm, minimum height=1.1cm},
+    fase/.style={box, fill=blue!10},
+    modelo/.style={box, fill=violet!12},
+    aval/.style={box, fill=orange!15},
+    seta/.style={->, thick}
+]
+\node[fase] (f1) {\textbf{1. Ingestão e alinhamento}\\(PondiônsTracker: \textit{map-matching}, interpolação e atraso por trecho)};
+\node[fase, right=1.2cm of f1] (f2) {\textbf{2. Enriquecimento meteorológico}\\(junção por hora e estação; rótulo dia seco/chuvoso)};
+\node[modelo, below=1.1cm of f2] (f3) {\textbf{3. Atributos e modelagem}\\(vetores operacionais e climáticos; rede neural recorrente)};
+\node[aval, below=1.1cm of f1] (f4) {\textbf{4. Avaliação experimental}\\(MAE, RMSE e MAPE; \textit{baselines}; cenários clima com e sem chuva)};
+
+\node[src, above=0.9cm of f1.north west, anchor=south west] (gtfs) {GTFS estático\\(rotas, paradas, horários)};
+\node[src, above=0.9cm of f1.north east, anchor=south east] (rt) {GTFS-RT\\(posições por GPS)};
+\node[src, above=0.9cm of f2] (inmet) {INMET\\(séries horárias)};
+
+\draw[seta] (gtfs.south) -- (gtfs.south |- f1.north);
+\draw[seta] (rt.south) -- (rt.south |- f1.north);
+\draw[seta] (inmet.south) -- (f2.north);
+\draw[seta] (f1.east) -- (f2.west);
+\draw[seta] (f2.south) -- (f3.north);
+\draw[seta] (f3.west) -- (f4.east);
+\end{tikzpicture}
+\caption{Estratégia metodológica proposta: das fontes de dados à avaliação dos modelos.}
+\label{fig:fluxo}
+\end{figure}
+
+\subsection{Preparação e Enriquecimento dos Dados}
+Na fase 1, o PondiônsTracker converte o fluxo contínuo de GPS em viagens identificadas: o \textit{map-matching} espaciotemporal associa cada posição às paradas do GTFS por meio de um raio de tolerância, os horários efetivos de passagem são inferidos por interpolação e o atraso é calculado para cada par de paradas consecutivas \cite{lopes2023}. A unidade de análise da pesquisa é, portanto, o trecho entre duas paradas em uma viagem, e a variável-alvo é o tempo de percurso desse trecho, do qual se deriva o atraso em relação ao horário programado.
+
+Na fase 2, cada trecho é associado à medição horária do INMET correspondente ao instante de passagem do veículo (da estação mais próxima, quando houver mais de uma). Em seguida, cada dia é rotulado como chuvoso ou seco com base em um limiar de precipitação calibrado na análise exploratória. Essa separação sustenta tanto a comparação descritiva dos atrasos entre os dois cenários quanto a avaliação estratificada dos modelos. Leituras inconsistentes nas séries do INMET, bem como viagens com percurso interrompido, serão tratadas na etapa de limpeza, por remoção ou, quando cabível, por interpolação.
+
+\subsection{Modelo Preditivo}
+Para cada trecho, o vetor de atributos reúne dois grupos: (i) \textit{atributos operacionais}, como o atraso acumulado até a parada anterior, a distância entre as paradas, a hora do dia, o dia da semana e o identificador da linha; e (ii) \textit{atributos climáticos}, como a precipitação horária, a temperatura e, quando disponíveis, a umidade e o vento. Atributos numéricos serão normalizados e os categóricos, codificados.
+
+Adota-se uma rede neural recorrente do tipo LSTM, capaz de processar a sequência de trechos de uma viagem, tendo a GRU como alternativa mais leve a ser avaliada; a escolha encontra respaldo em trabalhos que aplicam LSTM a atributos espaciotemporais e meteorológicos \cite{liu2020, alam2020}. A opção por uma arquitetura recorrente relativamente simples é deliberada: como o interesse é isolar a contribuição do clima, evita-se a complexidade adicional de modelos baseados em grafos \cite{lopes2024}, que permanecem como extensão futura. Os hiperparâmetros (número de camadas e unidades, taxa de aprendizado e \textit{dropout}) serão ajustados no conjunto de validação.
+
+\subsection{Cronograma de Execução}
+Para a organização e realização dos objetivos, as atividades da pesquisa foram distribuídas ao longo de seis meses em etapas parcialmente sobrepostas, detalhadas no Cronograma~\ref{tab:cronograma}.
+
+\begin{table}[htbp]
+\centering
+\caption{Cronograma esperado das etapas de desenvolvimento da pesquisa.}
+\label{tab:cronograma}
+\footnotesize
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c c c c c c}
+\toprule
+\textbf{Etapa / Atividade} & \textbf{Mês 1} & \textbf{Mês 2} & \textbf{Mês 3} & \textbf{Mês 4} & \textbf{Mês 5} & \textbf{Mês 6} \\
+\midrule
+1. Revisão bibliográfica e nivelamento do PondiônsTracker & \checkmark & \checkmark & & & & \\
+2. Configuração do ambiente e coleta dos dados (GTFS, GTFS-RT e INMET) & & \checkmark & \checkmark & & & \\
+3. \textit{Map-matching}, enriquecimento meteorológico e separação de cenários & & & \checkmark & \checkmark & & \\
+4. Engenharia de atributos e implementação dos modelos (\textit{baselines} e rede neural) & & & & \checkmark & & \\
+5. Treinamento, validação e ajuste dos modelos & & & & \checkmark & \checkmark & \\
+6. Avaliação experimental e análise comparativa (chuva \textit{vs.} não-chuva) & & & & & \checkmark & \checkmark \\
+7. Redação do artigo final e formatação no padrão SBC & & & & & \checkmark & \checkmark \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\newpage
+% =======================================================
+% 4. RESULTADOS ESPERADOS
+% =======================================================
+\section{Resultados Esperados}
+\label{sec:resultados}
+
+Esta seção apresenta as expectativas sobre a execução da metodologia descrita na Seção~\ref{sec:metodologia} e discute como as decisões de projeto contribuem para verificar as hipóteses H1 e H2. Como a rede neural ainda não foi implementada nem treinada (o que constitui trabalho futuro, descrito na Seção~\ref{sec:implementacao}), \textbf{os números apresentados são sintéticos e têm caráter exclusivamente ilustrativo}: servem para exemplificar o protocolo de avaliação e a forma de leitura dos resultados, e não constituem medições do sistema de ônibus de Belo Horizonte nem resultados de um modelo já treinado.
+
+\subsection{Premissas e Métricas de Avaliação}
+\label{sec:protocolo}
+
+A comparação entre os modelos será feita em um conjunto de teste isolado. Para evitar vazamento de informação, a divisão dos dados será \textbf{temporal}: os dias mais antigos formam o treinamento, os intermediários a validação (ajuste de hiperparâmetros) e os mais recentes o teste, com dias secos e chuvosos presentes nas três partições. Sejam $y_i$ o tempo de percurso observado em um trecho $i$ e $\hat{y}_i$ o valor previsto, para $i = 1, \dots, N$. As métricas adotadas são:
+\begin{equation}
+\mathrm{MAE} = \frac{1}{N}\sum_{i=1}^{N}\left|y_i - \hat{y}_i\right|, \qquad
+\mathrm{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^{N}\left(y_i - \hat{y}_i\right)^2},
+\end{equation}
+\begin{equation}
+\mathrm{MAPE} = \frac{100}{N}\sum_{i=1}^{N}\left|\frac{y_i - \hat{y}_i}{y_i}\right|.
+\end{equation}
+O MAE é diretamente interpretável (erro médio em segundos), o RMSE penaliza erros grandes, mais frequentes em dias de chuva, e o MAPE permite comparar trechos de durações distintas. Cada métrica será calculada no conjunto total e separadamente em dias secos e chuvosos. O ganho relativo do modelo com clima sobre o mesmo modelo sem clima, em um cenário $c$, é definido por
+\begin{equation}
+G_c = \frac{\mathrm{MAE}_c^{\,\text{sem}} - \mathrm{MAE}_c^{\,\text{com}}}{\mathrm{MAE}_c^{\,\text{sem}}}.
+\end{equation}
+
+Os quatro modelos comparados são:
+\begin{itemize}
+    \item \textbf{Horário programado:} previsão ingênua, obtida diretamente do GTFS estático;
+    \item \textbf{Média histórica:} média do tempo de percurso por trecho e faixa horária, representando os métodos tradicionais;
+    \item \textbf{LSTM sem clima:} rede recorrente treinada apenas com atributos operacionais (\textit{baseline} do experimento);
+    \item \textbf{LSTM com clima:} a mesma rede, recebendo também os atributos meteorológicos do INMET.
+\end{itemize}
+Os dois últimos compartilham arquitetura, divisão dos dados e hiperparâmetros, de modo que a presença do contexto climático é o único fator que varia entre eles. Em complemento, um estudo de ablação retirará um atributo climático por vez (precipitação, temperatura, umidade e vento) para identificar quais contribuem de fato.
+
+\subsection{Exemplo Sintético em Nível de Trecho}
+\label{sec:exemplo}
+
+Considere um trecho entre duas paradas consecutivas de uma linha hipotética, com tempo de percurso programado de 4,0 minutos, observado às 10h em dois dias: um seco e outro com precipitação de 12\,mm/h. Suponha que o histórico de treinamento contenha os dois cenários misturados. A Tabela~\ref{tab:exemplo} apresenta a previsão de cada modelo e o erro absoluto correspondente.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Exemplo sintético: previsão do tempo de percurso (em minutos) de um trecho hipotético às 10h. Valores ilustrativos.}
+    \label{tab:exemplo}
+    \begin{tabular}{|l|c|c|c|c|}
+        \hline
+        & \multicolumn{2}{c|}{\textbf{Dia seco} (obs.: 4,6)} & \multicolumn{2}{c|}{\textbf{Dia chuvoso} (obs.: 7,1)} \\
+        \hline
+        \textbf{Modelo} & \textbf{Previsto} & \textbf{Erro abs.} & \textbf{Previsto} & \textbf{Erro abs.} \\
+        \hline
+        Horário programado & 4,0 & 0,6 & 4,0 & 3,1 \\
+        \hline
+        Média histórica & 4,9 & 0,3 & 4,9 & 2,2 \\
+        \hline
+        LSTM sem clima & 4,7 & 0,1 & 5,0 & 2,1 \\
+        \hline
+        LSTM com clima & 4,6 & 0,0 & 6,5 & 0,6 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+O exemplo evidencia o mecanismo que se espera explorar. Os modelos que desconhecem o clima atribuem o mesmo comportamento aos dois dias e, por aprenderem com um histórico misto, convergem para um valor intermediário: acertam razoavelmente o dia seco e subestimam fortemente o dia chuvoso. O modelo com clima, ao receber a precipitação como atributo, aproxima a previsão do valor observado justamente no cenário em que o erro dos demais é maior. Isso é coerente com a evidência de que a chuva reduz a velocidade média dos ônibus \cite{vianna2018} e com o resultado de Alam et al. \cite{alam2020}, que relatam a importância dos dados meteorológicos para a previsão de irregularidades nos tempos de chegada.
+
+\subsection{Expectativas de Desempenho por Cenário}
+\label{sec:expectativas}
+
+A Tabela~\ref{tab:mae} reúne valores sintéticos de MAE, em segundos, que representam o padrão qualitativo esperado, assumindo por simplicidade que 80\% das observações de teste são de dias secos e 20\% de dias chuvosos. A Figura~\ref{fig:mae} mostra os mesmos valores graficamente.
+
+\begin{table}[htbp]
+    \centering
+    \caption{MAE sintético (em segundos) por modelo e cenário. Valores ilustrativos, não experimentais.}
+    \label{tab:mae}
+    \begin{tabular}{|l|c|c|c|}
+        \hline
+        \textbf{Modelo} & \textbf{Total} & \textbf{Dias secos} & \textbf{Dias chuvosos} \\
+        \hline
+        Horário programado & 46 & 40 & 71 \\
+        \hline
+        Média histórica & 36 & 30 & 58 \\
+        \hline
+        LSTM sem clima & 28 & 24 & 44 \\
+        \hline
+        LSTM com clima & 25 & 23 & 34 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=0.045cm, font=\footnotesize]
+% eixos
+\draw[->] (0,0) -- (0,82);
+\draw (0,0) -- (8.2,0);
+\foreach \v in {0,20,40,60} {
+  \draw (0,\v) -- (-0.1,\v) node[left] {\v};
+}
+\node[rotate=90] at (-1.0,40) {MAE (s)};
+% barras: indice / seco / chuvoso / rotulo
+\foreach \i/\a/\b/\n in {0/40/71/{Programado}, 1/30/58/{Média\\histórica}, 2/24/44/{LSTM\\sem clima}, 3/23/34/{LSTM\\com clima}} {
+  \fill[blue!35]   ({2*\i+0.55},0) rectangle ({2*\i+0.95},\a);
+  \fill[orange!45] ({2*\i+1.05},0) rectangle ({2*\i+1.45},\b);
+  \draw ({2*\i+0.55},0) rectangle ({2*\i+0.95},\a);
+  \draw ({2*\i+1.05},0) rectangle ({2*\i+1.45},\b);
+  \node[above, font=\scriptsize] at ({2*\i+0.75},\a) {\a};
+  \node[above, font=\scriptsize] at ({2*\i+1.25},\b) {\b};
+  \node[below, align=center, text width=1.9cm] at ({2*\i+1},-2) {\n};
+}
+% legenda
+\fill[blue!35] (0.2,92) rectangle (0.6,100); \draw (0.2,92) rectangle (0.6,100);
+\node[right] at (0.65,96) {Dias secos};
+\fill[orange!45] (3.2,92) rectangle (3.6,100); \draw (3.2,92) rectangle (3.6,100);
+\node[right] at (3.65,96) {Dias chuvosos};
+\end{tikzpicture}
+\caption{MAE sintético por modelo e cenário (valores ilustrativos).}
+\label{fig:mae}
+\end{figure}
+
+Três padrões são esperados. Primeiro, os modelos com maior capacidade de aprendizado superam as referências simples, como observado por Lopes et al. \cite{lopes2024}, que reportam MAE de cerca de 13,11 para o modelo GCN+LSTM contra cerca de 26,66 do \textit{baseline} estatístico, em dados de Belo Horizonte. Segundo, todos os modelos devem errar mais nos dias chuvosos, pois a chuva introduz variabilidade que o horário e o histórico não explicam. Terceiro, a diferença entre a LSTM sem clima e a LSTM com clima deve ser pequena nos dias secos e mais expressiva nos dias chuvosos: nos valores sintéticos, $G_{\text{seco}} \approx 4\%$ e $G_{\text{chuva}} \approx 23\%$, o que resulta em uma redução global de cerca de $10\%$ no MAE, mesmo com os dias chuvosos sendo minoria.
+
+\subsection{Resultados Esperados por Hipótese}
+\label{sec:hipoteses}
+
+A verificação das hipóteses formuladas na Seção~\ref{sec:metodologia} seguirá os critérios abaixo.
+
+\begin{enumerate}
+    \item \textbf{H1 -- Efeito do clima:}
+    \begin{itemize}
+        \item \textbf{Expectativa:} a LSTM com clima apresenta MAE e RMSE inferiores aos da LSTM sem clima no conjunto de teste total, ou seja, $G_{\text{total}} > 0$.
+        \item \textbf{Critério de verificação:} diferença estatisticamente consistente, avaliada com o teste de Wilcoxon para amostras pareadas sobre os erros absolutos trecho a trecho, e intervalos de confiança por \textit{bootstrap} para o ganho. Cada modelo será treinado com várias sementes aleatórias, reportando-se média e dispersão.
+        \item \textbf{Se não confirmada:} o resultado indicaria que a granularidade horária do INMET é grosseira demais para capturar a chuva local, ou que os atributos operacionais (como o atraso acumulado) já explicam a maior parte da variação.
+    \end{itemize}
+    \item \textbf{H2 -- Efeito concentrado na chuva:}
+    \begin{itemize}
+        \item \textbf{Expectativa:} o ganho em dias chuvosos é maior que em dias secos, ou seja, $G_{\text{chuva}} > G_{\text{seco}}$.
+        \item \textbf{Critério de verificação:} avaliação estratificada por cenário. Como o resultado depende da qualidade da separação, o limiar de precipitação que define um dia chuvoso será calibrado na análise exploratória e a sensibilidade das conclusões a esse limiar será examinada.
+        \item \textbf{Se não confirmada:} o clima estaria contribuindo de forma homogênea, ou a amostra de dias chuvosos seria pequena demais para uma estimativa estável.
+    \end{itemize}
+\end{enumerate}
+
+Antes da modelagem, a análise descritiva dos atrasos entre dias secos e chuvosos, por linha e faixa horária, indicará em que trechos e horários a chuva mais perturba a operação, de forma semelhante à realizada por Vianna et al. \cite{vianna2018} em Recife. Qualquer desfecho, confirmando ou não as hipóteses, será reportado e discutido.
+
+\subsection{Discussão da Metodologia}
+\label{sec:discussao}
+
+As principais decisões metodológicas e suas implicações para os resultados são resumidas a seguir.
+
+\begin{itemize}
+    \item \textbf{Separação em cenários seco e chuvoso:}
+    \begin{itemize}
+        \item \textbf{Vantagens:} permite a análise estratificada e torna visível onde o clima de fato altera o erro.
+        \item \textbf{Desvantagens:} depende de um limiar de precipitação, e a classificação por dia pode misturar horas secas e chuvosas.
+        \item \textbf{Relação com o problema:} sustenta diretamente a verificação de H2.
+    \end{itemize}
+    \item \textbf{Mesma arquitetura com e sem clima:}
+    \begin{itemize}
+        \item \textbf{Vantagens:} isola a contribuição do contexto meteorológico, pois é o único fator que varia entre os modelos.
+        \item \textbf{Desvantagens:} uma LSTM simples tende a ter desempenho absoluto inferior ao de arquiteturas mais sofisticadas, como as baseadas em grafos \cite{lopes2024}.
+        \item \textbf{Relação com o problema:} sustenta diretamente a verificação de H1.
+    \end{itemize}
+    \item \textbf{Uso das medições horárias do INMET:}
+    \begin{itemize}
+        \item \textbf{Vantagens:} fonte pública e padronizada, com atributos como precipitação, temperatura, umidade e vento.
+        \item \textbf{Desvantagens:} o número limitado de estações e a resolução horária podem não representar a chuva ao longo de toda a rota.
+        \item \textbf{Relação com o problema:} determina o quanto do efeito real da chuva o modelo consegue observar.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Ameaças à Validade e Limitações}
+\label{sec:ameacas}
+
+\begin{itemize}
+    \item \textbf{Representatividade espacial do clima:} associar cada trecho à estação mais próxima assume que a chuva medida ali vale para toda a rota, o que pode ser falso em uma cidade de relevo acidentado;
+    \item \textbf{Volume de dias chuvosos:} esses dias tendem a ser minoria, e a estimativa de erro nesse cenário pode ter alta variância; isso será mitigado incluindo meses da estação chuvosa e, se necessário, ponderando as amostras;
+    \item \textbf{Qualidade do alvo:} os atrasos dependem da inferência de horários do PondiônsTracker \cite{lopes2023}, e erros de \textit{map-matching} ou de interpolação se propagam para a avaliação; a etapa de limpeza busca reduzir esse efeito;
+    \item \textbf{Fatores não medidos:} efeitos correlacionados com a chuva, como o aumento do volume de veículos particulares, não são medidos diretamente e são capturados pelo modelo apenas de forma indireta.
+\end{itemize}
+
+\newpage
+% =======================================================
+% 5. CONCLUSÃO
+% =======================================================
+\section{Conclusão}
+\label{sec:conclusao}
+
+\subsection{Considerações Finais}
+
+Este trabalho propôs uma metodologia para prever o tempo de percurso do transporte coletivo de Belo Horizonte incorporando variáveis meteorológicas a um modelo de rede neural recorrente. A proposta parte da infraestrutura do PondiônsTracker \cite{lopes2023}, que resolve a ausência do identificador de viagem nos fluxos GTFS-RT e fornece os atrasos observados, e a enriquece com medições horárias do INMET, separando a operação em dias secos e chuvosos. O desenho experimental isola a contribuição do clima: os modelos com e sem atributos climáticos diferem apenas nesse aspecto, e a avaliação usa métricas padronizadas, estratificada por cenário e acompanhada de testes estatísticos.
+
+Como a implementação e o treinamento da rede neural ficam como trabalho futuro, este documento não apresenta resultados medidos. Expôs-se o que se espera, com base na literatura \cite{vianna2018, alam2020, lopes2024}, e exemplos sintéticos que mostram como o protocolo funciona e como seus resultados serão lidos: espera-se que o contexto climático reduza o erro de previsão (H1) e que esse ganho seja maior nos dias chuvosos (H2). Foram apontados também os casos em que as hipóteses podem não se confirmar e as limitações que condicionam a interpretação. Se confirmada, a abordagem beneficia os usuários, com estimativas de chegada mais confiáveis em dias de chuva, e os órgãos gestores e concessionárias, que poderiam ajustar quadros de horários e planejar desvios com base em uma medida do impacto da precipitação.
+
+\subsection{Implementação da Rede Neural (Trabalho Futuro)}
+\label{sec:implementacao}
+
+A implementação e o treinamento da rede neural não fazem parte desta etapa do projeto e constituem o principal trabalho futuro. Está previsto que a implementação siga, em linhas gerais, os passos descritos a seguir.
+
+\begin{enumerate}
+    \item \textbf{Construção do conjunto de dados:} executar o PondiônsTracker sobre a janela de coleta para obter, para cada trecho entre paradas, o tempo de percurso e o atraso observados; em seguida, juntar cada trecho à medição horária do INMET correspondente e rotular o dia como seco ou chuvoso, conforme o limiar de precipitação definido na análise exploratória.
+    \item \textbf{Preparação das sequências:} organizar cada viagem como uma sequência ordenada de trechos, em que cada passo é um vetor com os atributos operacionais e climáticos descritos na Seção~\ref{sec:metodologia}. Os atributos numéricos serão normalizados com estatísticas calculadas apenas sobre o treinamento, o identificador da linha será codificado (por exemplo, por \textit{one-hot} ou \textit{embedding}) e a hora do dia poderá ser representada de forma cíclica, por seno e cosseno.
+    \item \textbf{Definição da arquitetura:} uma ou duas camadas LSTM empilhadas, com \textit{dropout}, seguidas de uma camada densa que produz o tempo de percurso previsto para o trecho (problema de regressão), tendo a GRU como alternativa. Serão construídas duas versões idênticas da rede, uma sem e outra com as colunas climáticas, de modo que apenas os atributos de entrada difiram.
+    \item \textbf{Treinamento:} otimizador Adam, com função de perda baseada no erro absoluto (MAE ou, como alternativa mais robusta a valores atípicos, Huber), parada antecipada (\textit{early stopping}) monitorando o conjunto de validação e divisão temporal dos dados. Os hiperparâmetros (número de camadas e unidades, taxa de aprendizado e \textit{dropout}) serão ajustados na validação, por busca em grade ou aleatória, e cada configuração será treinada com diferentes sementes aleatórias.
+    \item \textbf{Avaliação:} cálculo de MAE, RMSE e MAPE no conjunto de teste, no total e por cenário, comparação com os \textit{baselines} (horário programado e média histórica), testes estatísticos sobre os erros pareados e estudo de ablação dos atributos climáticos, conforme a Seção~\ref{sec:resultados}.
+\end{enumerate}
+
+Como ferramentas, preveem-se a linguagem Python, com \textit{pandas} para a manipulação dos dados, \textit{scikit-learn} para a normalização e os \textit{baselines}, e uma biblioteca de aprendizado profundo, como TensorFlow/Keras ou PyTorch, para a rede neural.
+
+\subsection{Outras Extensões}
+
+\begin{itemize}
+    \item \textbf{Clima com maior resolução:} incorporar estações adicionais ou estimativas de pluviometria por radar, para melhorar a resolução espacial e temporal;
+    \item \textbf{Arquiteturas baseadas em grafos:} combinar o contexto climático com modelos como a GCN+LSTM de Lopes et al. \cite{lopes2024};
+    \item \textbf{Previsões meteorológicas:} usar previsões, e não apenas medições, para antecipar o efeito da chuva;
+    \item \textbf{Inferência em tempo real:} reaproveitar a lógica de junção entre a telemetria e as séries climáticas em um sistema operando sobre o fluxo contínuo de dados.
+\end{itemize}
+
+
+% =======================================================
+% REFERÊNCIAS
+% =======================================================
+\begin{thebibliography}{99}
+
+\bibitem{aemmer2022}
+AEMMER, Z.; RANJBARI, A.; MACKENZIE, D. Measurement and classification of transit delays using GTFS-RT data. \textit{Public Transport}, v. 14, n. 2, p. 263--285, 2022. DOI: \url{https://doi.org/10.1007/s12469-022-00291-7}.
+
+\bibitem{alam2020}
+ALAM, O.; KUSH, A.; EMAMI, A.; POULADZADEH, P. Predicting irregularities in arrival times for transit buses with recurrent neural networks using GPS coordinates and weather data. \textit{Journal of Ambient Intelligence and Humanized Computing}, 2020. DOI: \url{https://doi.org/10.1007/s12652-020-02507-9}.
+
+\bibitem{liu2020}
+LIU, H.; XU, H.; YAN, Y.; CAI, Z.; SUN, T.; LI, W. Bus Arrival Time Prediction Based on LSTM and Spatial-Temporal Feature Vector. \textit{IEEE Access}, v. 8, p. 11917--11929, 2020. DOI: \url{https://doi.org/10.1109/ACCESS.2020.2965094}.
+
+\bibitem{lopes2023}
+LOPES, P. P. \textit{PondiônsTracker: A framework based on GTFS-RT to identify delays and estimate arrivals dynamically in public transportation network}. Dissertação (Mestrado em Informática) -- Pontifícia Universidade Católica de Minas Gerais, Belo Horizonte, 2023.
+
+\bibitem{lopes2024}
+LOPES, P. P.; GRAMAGLIA, G.; BACCIU, D.; MARQUES-NETO, H. T. Towards forecasting bus arrival through a model based on GNN+LSTM using GTFS and real-time data. In: \textit{Proceedings of the 4th International Conference on AI-ML Systems}. ACM, 2024. p. 1--9. DOI: \url{https://doi.org/10.1145/3703412.3703417}.
+
+\bibitem{raghothama2016}
+RAGHOTHAMA, J.; SHREENATH, V. M.; MEIJER, S. Analytics on public transport delays with spatial big data. In: \textit{Proceedings of the 5th ACM SIGSPATIAL International Workshop on Analytics for Big Geospatial Data}. ACM, 2016. p. 28--33. DOI: \url{https://doi.org/10.1145/3006386.3006387}.
+
+\bibitem{vianna2018}
+VIANNA, A. S. G.; CRUZ, M. O.; BARBOSA, L.; GAMA, K. Análise do Impacto de Chuvas na Velocidade Média do Transporte Público Coletivo de Ônibus em Recife. In: \textit{Anais do 1º Workshop Brasileiro de Cidades Inteligentes (WBCI)}. SBC, 2018. p. 100--109.
+
+\bibitem{wessel2017}
+WESSEL, N.; ALLEN, J.; FARBER, S. Constructing a routable retrospective transit timetable from a real-time vehicle location feed and GTFS. \textit{Journal of Transport Geography}, v. 62, p. 92--97, 2017. DOI: \url{https://doi.org/10.1016/j.jtrangeo.2017.04.012}.
+
+\bibitem{wessel2017padding}
+WESSEL, N.; WIDENER, M. J. Discovering the space-time dimensions of schedule padding and delay from GTFS and real-time transit data. \textit{Journal of Geographical Systems}, v. 19, n. 1, p. 93--107, 2017. DOI: \url{https://doi.org/10.1007/s10109-016-0244-8}.
+
+\bibitem{wrona2022}
+WRONA, P.; GRZENDA, M.; LUCKNER, M. Streaming Detection of Significant Delay Changes in Public Transport Systems. In: \textit{International Conference on Computational Science (ICCS)}. Springer, 2022. DOI: \url{https://doi.org/10.1007/978-3-031-08760-8_41}.
+
+\end{thebibliography}
+
+\end{document}
